@@ -35,6 +35,7 @@
 
 using geos::operation::distance::IndexedFacetDistance;
 using geos::geom::Coordinate;
+using geos::geom::CoordinateXY;
 
 namespace tut {
 //
@@ -62,8 +63,9 @@ struct test_facetdistanceop_data {
 
     void
     checkDistanceNearestPoints(std::string wkt1, std::string wkt2, double distanceExpected,
-                               const geos::geom::Coordinate& p1, 
-                               const geos::geom::Coordinate& p2)
+                               const geos::geom::CoordinateXY& p1,
+                               const geos::geom::CoordinateXY& p2,
+                               bool reversed = false) const
     {
         using geos::operation::distance::IndexedFacetDistance;
         GeomPtr g1(_wktreader.read(wkt1));
@@ -71,16 +73,21 @@ struct test_facetdistanceop_data {
         auto pts = IndexedFacetDistance::nearestPoints(g1.get(), g2.get());
         const Coordinate p1Actual = (*pts)[0];
         const Coordinate p2Actual = (*pts)[1];
+
         double distResult = (*pts)[0].distance((*pts)[1]);
 
         ensure_equals("Distance", distResult, distanceExpected, 1e-4);
-        ensure_equals_xy(p1Actual, p1, 1e-08);
-        ensure_equals_xy(p2Actual, p2, 1e-08);
+        ensure_equals_xy(p1Actual, p1, 1e-05);
+        ensure_equals_xy(p2Actual, p2, 1e-05);
+
+        if (!reversed) {
+            checkDistanceNearestPoints(wkt2, wkt1, distanceExpected, p2, p1, true);
+        }
     }
 
     void
     checkWithinDistance(std::string wkt1, std::string wkt2, double distance,
-                               bool expected)
+                               bool expected) const
     {
         using geos::operation::distance::IndexedFacetDistance;
         std::unique_ptr<geos::geom::Geometry> g1(_wktreader.read(wkt1));
@@ -91,7 +98,7 @@ struct test_facetdistanceop_data {
         ensure_equals(result, expected);
     }
 
-    int
+    static int
     angle2sincircle(double theta_deg, double radius, double amplitude, double* x, double* y)
     {
         // 𝑟=𝑅+𝑎sin(𝑛𝜃)
@@ -473,6 +480,61 @@ void object::test<16>
         "LINESTRING (0 10, 10 0)", 
         1.41421, Coordinate{6, 6}, Coordinate{5, 5}
     );
+}
+
+template<>
+template<>
+void object::test<17>()
+{
+    set_test_name("CircularString / CircularString (disjoint)");
+
+    checkDistanceNearestPoints("CIRCULARSTRING (-5 0, 4 3, 4 -3, 3 0, 0 2, -2 0, -5 0)",
+        "CIRCULARSTRING (0 -2, -1 -1.5, -2 -2, 1 -1, 2 -2)",
+        1.3384569996849558,
+        {-1.69468, 0.147266},
+        {-1.06012, -1.03121});
+}
+
+template<>
+template<>
+void object::test<18>()
+{
+    set_test_name("CircularString / LineString (disjoint)");
+
+    checkDistanceNearestPoints("CIRCULARSTRING (-7 0, -6 -1, -5 0, 0 5, 4 -3)",
+    "LINESTRING (4 -5, 7 0, 13 0)",
+    1.0024502,
+    {4.28746, -2.57248},
+    {5.14706, -3.08824});
+}
+
+template<>
+template<>
+void object::test<19>()
+{
+    set_test_name("CompoundCurve / CompoundCurve (disjoint)");
+
+    checkDistanceNearestPoints(
+        "COMPOUNDCURVE ((-10 0, -5 0), CIRCULARSTRING (-5 0, 0 5, 4 3))",
+        "COMPOUNDCURVE (CIRCULARSTRING (-10 -4, -6 -3, 0 0), (0 0, 0 -4))",
+        2.4356799,
+        {-5, 0},
+        {-4.02084, -2.2303});
+}
+
+template<>
+template<>
+void object::test<20>()
+{
+    set_test_name("nearestLocation for curved facet");
+
+    auto g = _wktreader.read("CIRCULARSTRING (-10 -4, -6 -3, 1 0)");
+    IndexedFacetDistance ifd(g.get());
+
+    const CoordinateXY expected{-4.12449, -2.36167};
+    const auto loc = ifd.nearestLocation(CoordinateXY{-5, 0});
+
+    ensure_equals_xy(loc.getCoordinate(), expected, 1e-5);
 }
 
 // TODO: finish the tests by adding:
